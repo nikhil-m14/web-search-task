@@ -48,7 +48,7 @@ def main():
     start_url = "https://example.com"
     crawler.crawl(start_url)
 
-    #fixed the error here.
+    #fixed the error in main method.
 
     keyword = "test"
     results = crawler.search(keyword)
