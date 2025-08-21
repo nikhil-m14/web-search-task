@@ -1,67 +1,9 @@
-import requests
-from bs4 import BeautifulSoup
-from collections import defaultdict
-from urllib.parse import urljoin, urlparse
-
-class WebCrawler:
-    def __init__(self):
-        self.index = defaultdict(list)
-        self.visited = set()
-
-    def crawl(self, url, base_url=None):
-        if url in self.visited:
-            return
-        self.visited.add(url)
-
-        try:
-            response = requests.get(url)
-            soup = BeautifulSoup(response.text, 'html.parser')
-            self.index[url] = soup.get_text()
-
-            for link in soup.find_all('a'):
-                href = link.get('href')
-                if href:
-                    if urlparse(href).netloc:
-                        href = urljoin(base_url or url, href)
-                    if not href.startswith(base_url or url):
-                        self.crawl(href, base_url=base_url or url)
-        except Exception as e:
-            print(f"Error crawling {url}: {e}")
-
-    def search(self, keyword):
-        results = []
-        for url, text in self.index.items():
-            if keyword.lower() in text.lower():
-                results.append(url)
-        return results
-    # changes made in search function.
-
-    def print_results(self, results):
-        if results:
-            print("Search results:")
-            for result in results:
-                print(f"- {result}")
-                # fixed error 
-        else:
-            print("No results found.")
-
-def main():
-    crawler = WebCrawler()
-    start_url = "https://example.com"
-    crawler.crawl(start_url)
-
-    #fixed the error in main method.
-
-    keyword = "test"
-    results = crawler.search(keyword)
-    crawler.print_results(results)
-
 import unittest
 from unittest.mock import patch, MagicMock
 import requests
-from bs4 import BeautifulSoup
-from collections import defaultdict
-from urllib.parse import urljoin, urlparse
+import io
+from crawler import WebCrawler
+
 
 class WebCrawlerTests(unittest.TestCase):
     @patch('requests.get')
@@ -70,7 +12,6 @@ class WebCrawlerTests(unittest.TestCase):
         <html><body>
             <h1>Welcome!</h1>
             <a href="/about">About Us</a>
-            <a href="https://www.external.com">External Link</a>
         </body></html>
         """
         mock_response = MagicMock()
@@ -80,7 +21,9 @@ class WebCrawlerTests(unittest.TestCase):
         crawler = WebCrawler()
         crawler.crawl("https://example.com")
 
-        # Assert that 'about' was added to visited URLs
+        # Verify content indexed
+        self.assertIn("https://example.com", crawler.index)
+        # Verify internal link visited
         self.assertIn("https://example.com/about", crawler.visited)
 
     @patch('requests.get')
@@ -88,30 +31,43 @@ class WebCrawlerTests(unittest.TestCase):
         mock_get.side_effect = requests.exceptions.RequestException("Test Error")
 
         crawler = WebCrawler()
-        crawler.crawl("https://example.com")
+        with patch('sys.stdout', new_callable=io.StringIO) as fake_out:
+            crawler.crawl("https://example.com")
+            self.assertIn("Error crawling https://example.com: Test Error",
+                          fake_out.getvalue())
 
-        # Assertions to check if the error was logged (you'll
-        # likely need to set up logging capture in your tests)
-
-    def test_search(self):
+    def test_search_case_insensitive(self):
         crawler = WebCrawler()
-        crawler.index["page1"] = "This has the keyword"
-        crawler.index["page2"] = "No keyword here"
-
+        crawler.index["page1"] = "This has the Keyword inside"
         results = crawler.search("keyword")
-        self.assertEqual(results, ["page2"])
+        self.assertEqual(results, ["page1"])  # case-insensitive match
 
-    @patch('sys.stdout')
-    def test_print_results(self, mock_stdout):
+    def test_search_no_results(self):
         crawler = WebCrawler()
-        crawler.print_results(["https://test.com/result"])
+        crawler.index["page1"] = "Nothing useful here"
+        results = crawler.search("missing")
+        self.assertEqual(results, [])
 
-        # Assert that the output was captured correctly by mock_stdout
+    def test_already_visited(self):
+        crawler = WebCrawler()
+        crawler.visited.add("https://example.com")
+        crawler.crawl("https://example.com")  # should not recurse
+        self.assertEqual(len(crawler.visited), 1)
+
+    def test_print_results(self):
+        crawler = WebCrawler()
+        with patch('sys.stdout', new_callable=io.StringIO) as fake_out:
+            crawler.print_results(["https://test.com/result"])
+            output = fake_out.getvalue()
+            self.assertIn("Search results:", output)
+            self.assertIn("https://test.com/result", output)
+
+    def test_print_no_results(self):
+        crawler = WebCrawler()
+        with patch('sys.stdout', new_callable=io.StringIO) as fake_out:
+            crawler.print_results([])
+            self.assertIn("No results found.", fake_out.getvalue())
+
 
 if __name__ == "__main__":
-    unittest.main()  # Run unit tests
-    main()  # Run your main application logic 
-
-
-if __name__ == "__main__":
-    main()
+    unittest.main()
